@@ -1,5 +1,6 @@
 <?php
-require_once 'db.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/security.php';
 
 // Get all grievances (admin) or user's grievances (regular user)
 function getGrievances($userId = null, $isAdmin = false) {
@@ -73,24 +74,6 @@ function createGrievance($userId, $category, $description, $location, $imagePath
     return ["success" => false, "message" => "Failed to create grievance"];
 }
 
-// Update a grievance
-function updateGrievance($grievanceId, $status, $department) {
-    $conn = getDbConnection();
-    
-    $stmt = $conn->prepare("UPDATE grievances SET status = ?, department = ? WHERE id = ?");
-    $stmt->bind_param("ssi", $status, $department, $grievanceId);
-    
-    if ($stmt->execute()) {
-        $stmt->close();
-        $conn->close();
-        return ["success" => true];
-    }
-    
-    $stmt->close();
-    $conn->close();
-    return ["success" => false, "message" => "Failed to update grievance"];
-}
-
 // Get responses for a grievance
 function getResponses($grievanceId) {
     $conn = getDbConnection();
@@ -122,6 +105,7 @@ function addResponse($grievanceId, $adminId, $comment, $statusUpdated, $departme
         $stmt = $conn->prepare("INSERT INTO responses (grievanceId, adminId, comment, statusUpdated, department) VALUES (?, ?, ?, ?, ?)");
         $stmt->bind_param("iisss", $grievanceId, $adminId, $comment, $statusUpdated, $department);
         $stmt->execute();
+        $responseId = $conn->insert_id;
         
         // Update grievance status and department
         $updateStmt = $conn->prepare("UPDATE grievances SET status = ?, department = ? WHERE id = ?");
@@ -131,7 +115,6 @@ function addResponse($grievanceId, $adminId, $comment, $statusUpdated, $departme
         // Commit transaction
         $conn->commit();
         
-        $responseId = $conn->insert_id;
         $stmt->close();
         $updateStmt->close();
         $conn->close();
@@ -141,73 +124,96 @@ function addResponse($grievanceId, $adminId, $comment, $statusUpdated, $departme
         // Rollback transaction on error
         $conn->rollback();
         $conn->close();
-        return ["success" => false, "message" => "Failed to add response: " . $e->getMessage()];
+        return ["success" => false, "message" => "Failed to add response"];
     }
 }
 
 // Get statistics for dashboard
 function getStatistics($userId = null, $isAdmin = false) {
     $conn = getDbConnection();
-    
-    if ($isAdmin) {
-        $totalQuery = "SELECT COUNT(*) AS total FROM grievances";
-        $pendingQuery = "SELECT COUNT(*) AS pending FROM grievances WHERE status = 'pending'";
-        $inProgressQuery = "SELECT COUNT(*) AS inProgress FROM grievances WHERE status = 'in-progress'";
-        $resolvedQuery = "SELECT COUNT(*) AS resolved FROM grievances WHERE status = 'resolved'";
-    } else {
-        $totalQuery = "SELECT COUNT(*) AS total FROM grievances WHERE userId = $userId";
-        $pendingQuery = "SELECT COUNT(*) AS pending FROM grievances WHERE userId = $userId AND status = 'pending'";
-        $inProgressQuery = "SELECT COUNT(*) AS inProgress FROM grievances WHERE userId = $userId AND status = 'in-progress'";
-        $resolvedQuery = "SELECT COUNT(*) AS resolved FROM grievances WHERE userId = $userId AND status = 'resolved'";
+    try {
+        $sql = "SELECT COUNT(*) AS total,
+            COALESCE(SUM(status = 'pending'), 0) AS pending,
+            COALESCE(SUM(status = 'in-progress'), 0) AS inProgress,
+            COALESCE(SUM(status = 'resolved'), 0) AS resolved FROM grievances";
+        if ($isAdmin) {
+            $stmt = $conn->prepare($sql);
+        } else {
+            $stmt = $conn->prepare($sql . ' WHERE userId = ?');
+            $stmt->bind_param('i', $userId);
+        }
+        $stmt->execute();
+        return $stmt->get_result()->fetch_assoc();
+    } finally {
+        $conn->close();
     }
-    
-    $total = $conn->query($totalQuery)->fetch_assoc()['total'];
-    $pending = $conn->query($pendingQuery)->fetch_assoc()['pending'];
-    $inProgress = $conn->query($inProgressQuery)->fetch_assoc()['inProgress'];
-    $resolved = $conn->query($resolvedQuery)->fetch_assoc()['resolved'];
-    
-    $conn->close();
-    
-    return [
-        'total' => $total,
-        'pending' => $pending,
-        'inProgress' => $inProgress,
-        'resolved' => $resolved
-    ];
 }
 
-// Upload image for grievance
-function uploadImage($file) {
-    global $uploadError;
-    
-    // Check if upload directory exists, create if not
-    if (!file_exists(UPLOAD_DIR)) {
-        mkdir(UPLOAD_DIR, 0777, true);
+function uploadDirectory(): string {
+    if (!is_dir(UPLOAD_DIR) && !mkdir(UPLOAD_DIR, 0700, true) && !is_dir(UPLOAD_DIR)) {
+        throw new RuntimeException('Unable to create private evidence directory');
     }
-    
-    // Check file size
-    if ($file['size'] > 5 * 1024 * 1024) {
-        $uploadError = "File is too large. Maximum size is 5MB.";
-        return false;
+    $dir = realpath(UPLOAD_DIR);
+    $public = realpath(__DIR__ . '/public');
+    if (!$dir || !$public || $dir === $public || str_starts_with($dir, $public . DIRECTORY_SEPARATOR)) {
+        throw new RuntimeException('Evidence storage must be outside the public web root');
     }
-    
-    // Check file type
-    $fileType = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-    if (!in_array($fileType, ['jpg', 'jpeg', 'png', 'gif'])) {
-        $uploadError = "Only JPG, JPEG, PNG, and GIF files are allowed.";
-        return false;
+    return $dir;
+}
+
+function uploadImage(array $file): string {
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK ||
+        !isset($file['tmp_name'], $file['size']) || !is_uploaded_file($file['tmp_name']) ||
+        $file['size'] <= 0 || $file['size'] > MAX_UPLOAD_BYTES) {
+        throw new InvalidArgumentException('Upload a valid image no larger than 5 MB.');
     }
-    
-    // Generate a unique filename
-    $fileName = "image-" . time() . "-" . mt_rand(1000000, 9999999) . "." . $fileType;
-    $targetFile = UPLOAD_DIR . $fileName;
-    
-    // Upload the file
-    if (move_uploaded_file($file['tmp_name'], $targetFile)) {
-        return $targetFile;
-    } else {
-        $uploadError = "Failed to upload file.";
-        return false;
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+    $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif'];
+    if (!isset($allowed[$mime]) || @getimagesize($file['tmp_name']) === false) {
+        throw new InvalidArgumentException('Only valid JPEG, PNG and GIF images are accepted.');
+    }
+    $filename = bin2hex(random_bytes(24)) . '.' . $allowed[$mime];
+    if (!move_uploaded_file($file['tmp_name'], uploadDirectory() . DIRECTORY_SEPARATOR . $filename)) {
+        throw new RuntimeException('Unable to store image');
+    }
+    return $filename;
+}
+
+function evidenceFile(?string $name): ?string {
+    // Legacy paths are intentionally not served until explicitly migrated.
+    if (!$name || !preg_match('/\A[0-9a-f]{48}\.(jpg|png|gif)\z/', $name)) {
+        return null;
+    }
+    $path = uploadDirectory() . DIRECTORY_SEPARATOR . $name;
+    return is_file($path) && !is_link($path) ? $path : null;
+}
+
+function handleGrievanceSubmission(int $userId, array $input, array $files): array {
+    $category = textInput($input, 'category');
+    $description = trim(textInput($input, 'description'));
+    $location = trim(textInput($input, 'location'));
+    if (!validCategory($category) || $description === '' ||
+        strlen($description) > 10000 || $location === '' || strlen($location) > 255) {
+        return ['success' => false, 'message' => 'Enter a valid category, location and description.'];
+    }
+    $image = null;
+    try {
+        if (isset($files['image']) && ($files['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $image = uploadImage($files['image']);
+        }
+        $result = createGrievance($userId, $category, $description, $location, $image);
+        if (!$result['success'] && $image) {
+            unlink(uploadDirectory() . DIRECTORY_SEPARATOR . $image);
+        }
+        return $result;
+    } catch (InvalidArgumentException $error) {
+        return ['success' => false, 'message' => $error->getMessage()];
+    } catch (Throwable $error) {
+        if ($image) {
+            @unlink(uploadDirectory() . DIRECTORY_SEPARATOR . $image);
+        }
+        error_log('Grievance submission failed');
+        return ['success' => false, 'message' => 'Unable to submit grievance. Please try again.'];
     }
 }
 
@@ -221,7 +227,7 @@ function getCategoryLabel($category) {
         'other' => 'Other'
     ];
     
-    return isset($categories[$category]) ? $categories[$category] : $category;
+    return $categories[$category] ?? 'Unknown';
 }
 
 // Get department label
@@ -235,7 +241,7 @@ function getDepartmentLabel($department) {
         'other' => 'Other'
     ];
     
-    return isset($departments[$department]) ? $departments[$department] : $department;
+    return $departments[$department ?? ''] ?? 'Unassigned';
 }
 
 // Get status label and class
@@ -261,7 +267,7 @@ function getStatusInfo($status) {
             ];
         default:
             return [
-                'label' => ucfirst($status),
+                'label' => 'Unknown',
                 'bgColor' => 'bg-gray-100',
                 'textColor' => 'text-gray-800'
             ];

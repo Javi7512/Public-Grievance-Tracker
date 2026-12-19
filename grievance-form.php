@@ -1,35 +1,8 @@
 <?php
-$uploadError = '';
-$success = false;
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_grievance'])) {
-    $category = $_POST['category'] ?? '';
-    $description = $_POST['description'] ?? '';
-    $location = $_POST['location'] ?? '';
-    
-    // Validate input
-    if (empty($category) || empty($description) || empty($location)) {
-        $uploadError = 'Please fill in all required fields.';
-    } else {
-        // Handle file upload if provided
-        $imagePath = null;
-        if (isset($_FILES['image']) && $_FILES['image']['error'] === UPLOAD_ERR_OK) {
-            $imagePath = uploadImage($_FILES['image']);
-            if (!$imagePath) {
-                // uploadError is set in the uploadImage function
-            }
-        }
-        
-        if (empty($uploadError)) {
-            $result = createGrievance($user['id'], $category, $description, $location, $imagePath);
-            if ($result['success']) {
-                $success = true;
-            } else {
-                $uploadError = $result['message'];
-            }
-        }
-    }
-}
+$result = $_SESSION['submission_result'] ?? null;
+unset($_SESSION['submission_result']);
+$uploadError = $result && !$result['success'] ? $result['message'] : '';
+$success = $result && $result['success'];
 ?>
 
 <div class="bg-white rounded-lg shadow p-6">
@@ -46,6 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_grievance'])) 
     <?php endif; ?>
     
     <form method="POST" action="dashboard.php?tab=file-grievance" enctype="multipart/form-data" class="space-y-6">
+        <?= csrfField() ?>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div class="space-y-2">
                 <label for="category" class="block text-sm font-medium text-gray-700">Grievance Category *</label>
@@ -73,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_grievance'])) 
         <div class="space-y-2">
             <label for="image" class="block text-sm font-medium text-gray-700">Upload Image (optional)</label>
             <div class="border-2 border-dashed border-gray-300 rounded-md p-4 text-center">
-                <input id="image" name="image" type="file" accept="image/*" class="hidden">
+                <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/gif" class="hidden">
                 <label for="image" class="cursor-pointer block">
                     <svg xmlns="http://www.w3.org/2000/svg" class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />

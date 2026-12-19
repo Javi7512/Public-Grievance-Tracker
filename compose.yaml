@@ -1,0 +1,42 @@
+# Local development only. The application is bound to the host loopback interface.
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: grievance_tracker
+      MYSQL_USER: grievance_app
+      MYSQL_PASSWORD: ${PG_DB_PASSWORD:?Run python scripts/init-dev-env.py first}
+      MYSQL_ROOT_PASSWORD: ${PG_DB_ROOT_PASSWORD:?Run python scripts/init-dev-env.py first}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./grievance_tracker.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT COUNT(*) FROM users' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PG_DB_HOST: db
+      PG_DB_NAME: grievance_tracker
+      PG_DB_USER: grievance_app
+      PG_DB_PASSWORD: ${PG_DB_PASSWORD:?Run python scripts/init-dev-env.py first}
+      PG_ALLOW_HTTP: "1"
+    ports:
+      - "127.0.0.1:${PG_LOCAL_PORT:-8000}:8000"
+    volumes:
+      - evidence:/app/storage/uploads
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8000/') === false ? 1 : 0);"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+volumes:
+  db_data:
+  evidence:

@@ -1,0 +1,81 @@
+name: PHP checks and smoke tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-only
+          MYSQL_DATABASE: grievance_test
+          MYSQL_USER: grievance_test
+          MYSQL_PASSWORD: ci-test-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -pci-root-only"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      PG_DB_HOST: 127.0.0.1
+      PG_DB_PORT: 3306
+      PG_DB_NAME: grievance_test
+      PG_DB_USER: grievance_test
+      PG_DB_PASSWORD: ci-test-only
+      PG_ALLOW_HTTP: "1"
+      PG_TEST_DISPOSABLE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PHP with MySQL and client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-mysql mysql-client
+          php --version
+      - name: Lint PHP
+        run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
+      - name: Unit checks
+        run: php tests/security_test.php
+      - name: Import disposable database
+        run: MYSQL_PWD="$PG_DB_PASSWORD" mysql -h "$PG_DB_HOST" -u "$PG_DB_USER" "$PG_DB_NAME" < grievance_tracker.sql
+      - name: HTTP integration checks
+        run: |
+          php -d upload_max_filesize=5M -d post_max_size=8M -S 127.0.0.1:8000 -t public > /tmp/grievance-php.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; cat /tmp/grievance-php.log' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8000/ >/dev/null && break; sleep 1; done
+          python3 tests/http_smoke.py
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable development credentials
+        run: python3 scripts/init-dev-env.py
+      - name: Build and start local demo stack
+        run: |
+          docker compose config --quiet
+          docker compose up --build -d --wait --wait-timeout 180
+      - name: Run HTTP integration tests against Compose
+        env:
+          PG_TEST_DISPOSABLE: "1"
+          PG_TEST_ADMIN_VIA_COMPOSE: "1"
+          PG_TEST_URL: http://127.0.0.1:8000
+        run: python3 tests/http_smoke.py
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Remove disposable CI containers and volumes
+        if: always()
+        run: docker compose down --volumes

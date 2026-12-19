@@ -1,6 +1,6 @@
 -- Create the database
-CREATE DATABASE grievance_tracker;
-USE grievance_tracker;
+-- Select an existing empty database before importing.
+-- Example: mysql -u root -p grievance_tracker < grievance_tracker.sql
 
 -- Create users table
 CREATE TABLE users (
@@ -39,10 +39,15 @@ CREATE TABLE responses (
   FOREIGN KEY (adminId) REFERENCES users(id)
 );
 
--- Insert admin user
-INSERT INTO users (username, name, email, password, role)
-VALUES ('admin', 'Admin User', 'admin@example.com', '$2y$10$XA7QIV6XuQarq.R/nQcTY.uGDY8D9KanHjj5I7iZ9BKSb.n0vcUZG', 'admin');
--- Note: password is 'admin123' hashed with bcrypt
+-- No default admin. Provision one with scripts/create-admin.php.
+
+CREATE TABLE login_attempts (
+  bucket CHAR(64) NOT NULL,
+  window_id BIGINT NOT NULL,
+  attempts INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (bucket, window_id),
+  INDEX (window_id)
+);
 
 -- Insert sample categories (optional)
 CREATE TABLE categories (
