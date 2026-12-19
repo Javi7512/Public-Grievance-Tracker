@@ -101,7 +101,10 @@ class Smoke(unittest.TestCase):
             "status": "resolved", "department": "other"})[0], 403)
 
         # Provision an administrator via the actual CLI command.
-        subprocess.run(["php", "scripts/create-admin.php", prefix + "_admin",
+        admin_command = ["php"]
+        if os.environ.get("PG_TEST_ADMIN_VIA_COMPOSE") == "1":
+            admin_command = ["docker", "compose", "exec", "-T", "app", "php"]
+        subprocess.run(admin_command + ["scripts/create-admin.php", prefix + "_admin",
                         prefix + "_admin@example.invalid"], input=PASSWORD + "\n", text=True, check=True)
         token = admin.token("login.php")
         status, url, _, _ = admin.request("login.php", {

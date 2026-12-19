@@ -9,6 +9,8 @@
 - Corrected form handling, redirect-after-write behavior, and image preview input retention.
 
 ### Added
+- Reproducible local Docker Compose setup, generated per-install database credentials, and separate Compose integration tests.
+- Fictional-data walkthrough for new contributors and feedback instructions.
 - Security and contribution documentation, issue/PR templates and MIT license.
 - Automated security checks, HTTP smoke tests and a CI workflow.
 - Migration instructions for existing installations.

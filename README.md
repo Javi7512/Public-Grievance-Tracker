@@ -18,7 +18,24 @@ A PHP and MySQL learning project for submitting and tracking civic complaints. C
 
 PHP 8.2+ with mysqli/mysqlnd, fileinfo and sessions; MySQL 8 (or a compatible MariaDB installation); Git. Python 3 is required for the HTTP smoke tests. A network connection is needed for the Tailwind CSS CDN used by the existing UI.
 
-## Local setup
+## Quick start (Docker Desktop or Docker Engine with Compose v2)
+
+Try the application without installing PHP or MySQL on your host. You need Git, Docker Compose v2 and Python 3.
+
+```sh
+git clone https://github.com/Javi7512/Public-Grievance-Tracker.git
+cd Public-Grievance-Tracker
+python scripts/init-dev-env.py
+docker compose up --build -d --wait
+```
+
+On systems where Python is named `python3`, use that in place of `python`. The helper generates unique local database passwords in the ignored `.env` file and never overwrites an existing one. MySQL initializes its schema in a named volume on the first run. Only the web application is published, on 127.0.0.1:8000; the database has no host port.
+
+Open http://127.0.0.1:8000, register a citizen account, and follow the [synthetic-data demo walkthrough](docs/demo.md). For an administrator test, run the CLI provisioning command in the container using a private password supplied via standard input (see the walkthrough).
+
+Stop the local stack without deleting records: `docker compose down`. Change `PG_LOCAL_PORT` in the local .env if port 8000 is occupied. Only when you intentionally want to discard **all** demo records and evidence, run `docker compose down --volumes`. The Compose stack uses HTTP and PHP's development server; never expose it on a public network.
+
+## Manual local setup (without Docker)
 
 1. Clone the repository.
 
@@ -94,6 +111,7 @@ The browser submits credentials over HTTPS in production; only a password hash i
 - `functions.php` — grievance logic and evidence storage
 - `grievance_tracker.sql` — clean database schema (no seeded administrator)
 - `scripts/create-admin.php` — CLI-only administrator provisioning
+- `Dockerfile`, `compose.yaml`, `scripts/init-dev-env.py` — repeatable local development environment
 - `tests/` — security unit checks and application smoke tests
 - `.github/` — CI and contribution templates
 
@@ -115,6 +133,10 @@ PG_TEST_DISPOSABLE=1 python3 tests/http_smoke.py
 Back up the database and uploads. Run `migrations/001-login-attempts.sql` once against the existing database. Align the database environment with the actual database name. Immediately rotate/remove old default administrator accounts and revoke existing sessions; removing the old seed does not remove accounts already created, and old credentials remain in Git history.
 
 The new evidence endpoint does not serve legacy `uploads/...` paths automatically. Move old files to private storage, verify their real MIME and ownership, assign new random filenames, and update the matching database records before enabling access. Never re-expose the old upload directory.
+
+## Try it and give feedback
+
+New testers can follow [docs/demo.md](docs/demo.md) and report reproducible issues or accessibility problems through the repository issue templates. Please use only fictional data and say which OS/browser and setup method you used. Help wanted: Windows/macOS setup validation, mobile keyboard navigation, and clearer translated labels.
 
 ## Contributing and security
 

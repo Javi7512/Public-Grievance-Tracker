@@ -14,3 +14,5 @@ Before any production use:
 - [ ] Document any remaining limitations and have an independent security review before deployment.
 
 The built-in PHP web server and PG_ALLOW_HTTP=1 are development-only. Database throttling is a basic fixed-window per-account/IP combination; production deployments need additional edge limits and monitoring, particularly behind proxies. The application does not implement password recovery, email verification or MFA.
+
+The Docker Compose quick start is also development-only. Its ports are bound to loopback; it deliberately does not provide production HTTPS, hosted backups, or a public demo service.
