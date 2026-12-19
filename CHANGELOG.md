@@ -3,6 +3,9 @@
 ## Unreleased — proposed v1.0.0
 
 ### Fixed
+- Keep personal grievance lists and overview separate from the administrator's global view.
+- Preserve safe text fields after validation failures; require reselecting evidence, improve keyboard access and prevent silently discarded uploads.
+- Make filters work without JavaScript, preserve filter selections, and improve narrow-screen table scrolling.
 - Resolved mismatched paths and database naming by separating web entry points and private code.
 - Removed automatic administrator seeding and switched to explicit CLI provisioning.
 - Hardened session lifecycle, CSRF checks, role and ownership checks, login throttling, and evidence storage.

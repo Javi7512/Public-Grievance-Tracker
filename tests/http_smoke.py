@@ -75,6 +75,15 @@ class Smoke(unittest.TestCase):
                      "submit_grievance": "1"}
         self.assertEqual(citizen.request("dashboard.php?tab=file-grievance", grievance)[0], 403)
         grievance["csrf_token"] = token
+        # Invalid form submissions preserve safe text and do not insert a case.
+        invalid = dict(grievance, category="invalid", description="Draft <test>", location="Draft location")
+        status, _, body, _ = citizen.request("dashboard.php?tab=file-grievance", invalid)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Enter a valid category", body)
+        self.assertIn(b"Draft &lt;test&gt;", body)
+        self.assertIn(b'value="Draft location"', body)
+        self.assertNotIn(b"Draft location", citizen.request("dashboard.php?tab=my-grievances")[2])
+        grievance["csrf_token"] = citizen.token("dashboard.php?tab=file-grievance")
         # Exercise real multipart evidence uploads with a tiny synthetic PNG.
         png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X1BoAAAAASUVORK5CYII=")
         boundary = "test-boundary-" + secrets.token_hex(8)
@@ -93,6 +102,14 @@ class Smoke(unittest.TestCase):
         case_id = link.group(1).decode()
         detail = "view-grievance.php?id=" + case_id
         evidence = "evidence.php?id=" + case_id
+        link_bytes = detail.encode()
+        listing = "dashboard.php?tab=my-grievances"
+        self.assertIn(b'Apply filters', citizen.request(listing)[2])
+        self.assertIn(link_bytes, citizen.request(listing + "&status=pending&category=road&search=" + prefix)[2])
+        self.assertNotIn(link_bytes, citizen.request(listing + "&status=resolved")[2])
+        self.assertNotIn(link_bytes, citizen.request(listing + "&category=water")[2])
+        self.assertIn(link_bytes, citizen.request(listing + "&status=unknown")[2])
+        self.assertNotIn(link_bytes, stranger.request(listing)[2])
         self.assertEqual(stranger.request(detail)[0], 404)
         self.assertEqual(stranger.request(evidence)[0], 404)
         self.assertEqual(citizen.request(evidence)[0], 200)
@@ -111,7 +128,11 @@ class Smoke(unittest.TestCase):
             "csrf_token": token, "username": prefix + "_admin", "password": PASSWORD})
         self.assertEqual(status, 200)
         self.assertIn("dashboard.php", url)
-        self.assertEqual(admin.request("dashboard.php?tab=admin")[0], 200)
+        admin_list = admin.request("dashboard.php?tab=admin")
+        self.assertEqual(admin_list[0], 200)
+        self.assertIn(link_bytes, admin_list[2])
+        self.assertNotIn(link_bytes, admin.request("dashboard.php?tab=my-grievances")[2])
+        self.assertNotIn(link_bytes, admin.request("dashboard.php?tab=overview")[2])
         self.assertEqual(admin.request(evidence)[0], 200)
         token = admin.token(detail)
         status, _, body, _ = admin.request(detail, {
