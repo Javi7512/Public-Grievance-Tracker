@@ -1,4 +1,11 @@
 <?php
+// The PHP development server can fall back to index.php for missing paths.
+// Return an explicit 404 instead of rendering the home page at private-looking URLs.
+$requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+if (!is_string($requestPath) || (!str_ends_with($requestPath, '/') && !str_ends_with($requestPath, '/index.php'))) {
+    http_response_code(404);
+    exit('Page not found.');
+}
 require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/auth.php';
 
