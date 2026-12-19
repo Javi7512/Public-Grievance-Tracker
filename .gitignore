@@ -1,0 +1,9 @@
+# Local configuration and evidence
+.env
+.env.*
+!.env.example
+storage/
+uploads/
+*.log
+.DS_Store
+__pycache__/

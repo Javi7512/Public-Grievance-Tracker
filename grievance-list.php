@@ -2,9 +2,9 @@
 $isAdminView = $isAdminView ?? $isAdmin;
 
 // Filter variables
-$statusFilter = $_GET['status'] ?? 'all';
-$categoryFilter = $_GET['category'] ?? 'all';
-$searchQuery = $_GET['search'] ?? '';
+$statusFilter = textInput($_GET, 'status', 'all');
+$categoryFilter = textInput($_GET, 'category', 'all');
+$searchQuery = textInput($_GET, 'search', '');
 
 // Apply filters
 $filteredGrievances = $grievances;
@@ -99,7 +99,7 @@ if (!empty($searchQuery)) {
                     </td>
                     <?php endif; ?>
                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        <?= getCategoryLabel($grievance['category']) ?>
+                        <?= e(getCategoryLabel($grievance['category'])) ?>
                     </td>
                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500"><?= htmlspecialchars($grievance['location']) ?></td>
                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
