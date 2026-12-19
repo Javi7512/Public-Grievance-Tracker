@@ -16,21 +16,32 @@ if ($activeTab === 'admin' && !$isAdmin) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if ($activeTab !== 'file-grievance' || !isset($_POST['submit_grievance'])) {
+    if ($activeTab !== 'file-grievance') {
         http_response_code(400);
         exit('Invalid request.');
     }
     requireCsrf();
-    $_SESSION['submission_result'] = handleGrievanceSubmission((int)$user['id'], $_POST, $_FILES);
+    $result = handleGrievanceSubmission((int)$user['id'], $_POST, $_FILES);
+    // Preserve bounded text only for the next rendering after a failed submission.
+    if (!$result['success']) {
+        foreach (['category' => 50, 'location' => 255, 'description' => 10000] as $field => $limit) {
+            $value = textInput($_POST, $field);
+            $result['draft'][$field] = strlen($value) <= $limit ? $value : '';
+        }
+        $result['reselect_image'] = isset($_FILES['image']) &&
+            ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+    }
+    $_SESSION['submission_result'] = $result;
     header('Location: dashboard.php?tab=file-grievance', true, 303);
     exit;
 }
 
-// Get grievances
-$grievances = getGrievances($user['id'], $isAdmin);
-
-// Get statistics
-$stats = getStatistics($user['id'], $isAdmin);
+// The personal dashboard and My Grievances always show the signed-in user's cases.
+// Only the explicit Admin Dashboard uses the global scope.
+$isAdminView = $isAdmin && $activeTab === 'admin';
+$grievances = $activeTab === 'file-grievance' ? [] : getGrievances($user['id'], $isAdminView);
+$stats = in_array($activeTab, ['overview', 'admin'], true)
+    ? getStatistics($user['id'], $isAdminView) : [];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -63,7 +74,7 @@ $stats = getStatistics($user['id'], $isAdmin);
                     </div>
                     <div class="ml-4 flex items-center md:ml-6">
                         <div class="relative inline-block text-left">
-                            <button type="button" id="user-menu-button" class="relative max-w-xs bg-white/20 flex items-center text-sm rounded-full focus:outline-none focus:ring-2 focus:ring-white p-2">
+                            <button type="button" id="user-menu-button" aria-controls="user-dropdown" aria-expanded="false" class="relative max-w-xs bg-white/20 flex items-center text-sm rounded-full focus:outline-none focus:ring-2 focus:ring-white p-2">
                                 <span class="sr-only">Open user menu</span>
                                 <div class="h-8 w-8 bg-white/20 text-white rounded-full flex items-center justify-center">
                                     <?= e(substr($user['name'], 0, 1)) ?>
@@ -82,7 +93,7 @@ $stats = getStatistics($user['id'], $isAdmin);
                         </div>
                     </div>
                     <div class="-mr-2 flex md:hidden">
-                        <button type="button" id="mobile-menu-button" class="inline-flex items-center justify-center p-2 rounded-md text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-white">
+                        <button type="button" id="mobile-menu-button" aria-controls="mobile-menu" aria-expanded="false" class="inline-flex items-center justify-center p-2 rounded-md text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-white">
                             <span class="sr-only">Open main menu</span>
                             <svg class="block h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
@@ -129,7 +140,7 @@ $stats = getStatistics($user['id'], $isAdmin);
     <main class="flex-grow p-4 max-w-7xl mx-auto w-full">
         <div class="bg-white rounded-lg shadow mb-6">
             <div class="border-b border-gray-200">
-                <nav class="-mb-px flex">
+                <nav aria-label="Dashboard sections" class="-mb-px flex flex-wrap">
                     <a href="dashboard.php" class="py-4 px-6 <?= $activeTab === 'overview' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:border-gray-300' ?>">
                         Overview
                     </a>
@@ -375,13 +386,15 @@ $stats = getStatistics($user['id'], $isAdmin);
         const userDropdown = document.getElementById('user-dropdown');
         
         userMenuButton.addEventListener('click', () => {
-            userDropdown.classList.toggle('hidden');
+            const hidden = userDropdown.classList.toggle('hidden');
+            userMenuButton.setAttribute('aria-expanded', String(!hidden));
         });
         
         // Close dropdown when clicking outside
         document.addEventListener('click', (event) => {
             if (!userMenuButton.contains(event.target) && !userDropdown.contains(event.target)) {
                 userDropdown.classList.add('hidden');
+                userMenuButton.setAttribute('aria-expanded', 'false');
             }
         });
         
@@ -390,7 +403,8 @@ $stats = getStatistics($user['id'], $isAdmin);
         const mobileMenu = document.getElementById('mobile-menu');
         
         mobileMenuButton.addEventListener('click', () => {
-            mobileMenu.classList.toggle('hidden');
+            const hidden = mobileMenu.classList.toggle('hidden');
+            mobileMenuButton.setAttribute('aria-expanded', String(!hidden));
         });
     </script>
     <script src="script.js"></script>

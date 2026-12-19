@@ -4,7 +4,9 @@ $isAdminView = $isAdminView ?? $isAdmin;
 // Filter variables
 $statusFilter = textInput($_GET, 'status', 'all');
 $categoryFilter = textInput($_GET, 'category', 'all');
-$searchQuery = textInput($_GET, 'search', '');
+$searchQuery = trim(textInput($_GET, 'search', ''));
+if ($statusFilter !== 'all' && !validStatus($statusFilter)) $statusFilter = 'all';
+if ($categoryFilter !== 'all' && !validCategory($categoryFilter)) $categoryFilter = 'all';
 
 // Apply filters
 $filteredGrievances = $grievances;
@@ -21,7 +23,7 @@ if ($categoryFilter !== 'all') {
     });
 }
 
-if (!empty($searchQuery)) {
+if ($searchQuery !== '') {
     $filteredGrievances = array_filter($filteredGrievances, function($g) use ($searchQuery) {
         $searchLower = strtolower($searchQuery);
         return strpos(strtolower($g['location']), $searchLower) !== false ||
@@ -33,7 +35,8 @@ if (!empty($searchQuery)) {
 
 <div class="space-y-6">
     <div class="bg-white rounded-lg shadow p-4">
-        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <form method="GET" action="dashboard.php" class="flex flex-col md:flex-row md:items-end gap-4">
+            <input type="hidden" name="tab" value="<?= e($activeTab) ?>">
             <div class="flex flex-col md:flex-row md:items-center gap-4">
                 <div class="w-full md:w-40">
                     <label for="status-filter" class="block text-sm font-medium text-gray-500 mb-1">Status</label>
@@ -59,15 +62,20 @@ if (!empty($searchQuery)) {
             </div>
             
             <div class="relative flex-1">
-                <input type="text" id="search-grievances" name="search" value="<?= htmlspecialchars($searchQuery) ?>" class="pl-10 w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500" placeholder="Search grievances...">
-                <svg xmlns="http://www.w3.org/2000/svg" class="absolute left-3 top-2.5 h-4 w-4 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
+                <label for="search-grievances" class="block text-sm font-medium text-gray-500 mb-1">Search</label>
+                <input type="search" id="search-grievances" name="search" value="<?= e($searchQuery) ?>" class="pl-10 w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500" placeholder="Search grievances...">
+                <svg xmlns="http://www.w3.org/2000/svg" class="absolute left-3 bottom-3 h-4 w-4 text-gray-400" aria-hidden="true" viewBox="0 0 20 20" fill="currentColor">
                     <path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd" />
                 </svg>
             </div>
-        </div>
+            <div class="flex gap-3 items-center">
+                <button type="submit" class="px-4 py-2 rounded-md bg-blue-600 text-white">Apply filters</button>
+                <a href="dashboard.php?tab=<?= e($activeTab) ?>" class="text-blue-600 underline">Clear</a>
+            </div>
+        </form>
     </div>
     
-    <div class="bg-white rounded-lg shadow overflow-hidden">
+    <div class="bg-white rounded-lg shadow overflow-x-auto">
         <?php if (empty($filteredGrievances)): ?>
         <div class="text-center py-8">
             <p class="text-gray-500">No grievances found matching your filters.</p>
@@ -123,44 +131,3 @@ if (!empty($searchQuery)) {
     </div>
 </div>
 
-<script>
-    // Filter functionality
-    document.getElementById('status-filter').addEventListener('change', applyFilters);
-    document.getElementById('category-filter').addEventListener('change', applyFilters);
-    
-    // Search with delay
-    let searchTimeout;
-    document.getElementById('search-grievances').addEventListener('input', function() {
-        clearTimeout(searchTimeout);
-        searchTimeout = setTimeout(applyFilters, 300);
-    });
-    
-    function applyFilters() {
-        const status = document.getElementById('status-filter').value;
-        const category = document.getElementById('category-filter').value;
-        const search = document.getElementById('search-grievances').value;
-        
-        const currentUrl = new URL(window.location.href);
-        currentUrl.searchParams.set('tab', '<?= $activeTab ?>');
-        
-        if (status !== 'all') {
-            currentUrl.searchParams.set('status', status);
-        } else {
-            currentUrl.searchParams.delete('status');
-        }
-        
-        if (category !== 'all') {
-            currentUrl.searchParams.set('category', category);
-        } else {
-            currentUrl.searchParams.delete('category');
-        }
-        
-        if (search) {
-            currentUrl.searchParams.set('search', search);
-        } else {
-            currentUrl.searchParams.delete('search');
-        }
-        
-        window.location.href = currentUrl.toString();
-    }
-</script>
